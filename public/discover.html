@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExportConnect - Discover Buyers</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+    <link rel="stylesheet" href="style.css">
+    <script>
+        fetch('/api/auth/check').then(res => res.json()).then(data => {
+            if (!data.authenticated) window.location.href = 'login.html';
+        });
+    </script>
+</head>
+
+<body class="dashboard-body">
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <nav class="dashboard-nav glass-panel">
+        <div class="nav-brand">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="url(#navGrad)" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <defs>
+                    <linearGradient id="navGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#3b82f6" />
+                        <stop offset="100%" stop-color="#8b5cf6" />
+                    </linearGradient>
+                </defs>
+                <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+            </svg>
+            <span>ExportConnect</span>
+        </div>
+        <div class="nav-links dashboard-nav-links">
+            <a href="dashboard.html">Overview</a>
+            <a href="discover.html" class="nav-active">Discover</a>
+            <a href="buyers.html">Buyers</a>
+            <a href="emails.html">Emails</a>
+        </div>
+        <div class="nav-actions">
+            <button class="btn btn-outline btn-sm" id="logoutBtn">Logout</button>
+        </div>
+    </nav>
+
+    <main class="dashboard-container fade-in">
+        <div class="panel glass-panel">
+            <div class="panel-header">
+                <div>
+                    <h2>Discover Buyers</h2>
+                    <p class="text-muted text-sm">Search for wholesalers, distributors, retailers, importers, and buyers interested in your products</p>
+                </div>
+            </div>
+
+            <div class="discover-search-section">
+                <form id="discoverForm" class="discover-form">
+                    <div class="discover-form-grid">
+                        <div class="form-group">
+                            <label for="discoverProduct">Product to Search <span class="text-danger">*</span></label>
+                            <input type="text" id="discoverProduct" class="form-control"
+                                placeholder="e.g. Singing Bowls, Meditation Cushions, Yoga Mats" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="discoverCountry">Country <span class="hint">(optional)</span></label>
+                            <input type="text" id="discoverCountry" class="form-control"
+                                placeholder="e.g. USA, UK, Germany">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Search Across Platforms</label>
+                        <div class="platform-checkboxes">
+                            <label class="platform-checkbox">
+                                <input type="checkbox" name="platform" value="LinkedIn" checked>
+                                <span>LinkedIn</span>
+                            </label>
+                            <label class="platform-checkbox">
+                                <input type="checkbox" name="platform" value="Company Websites" checked>
+                                <span>Company Websites</span>
+                            </label>
+                            <label class="platform-checkbox">
+                                <input type="checkbox" name="platform" value="Business Directory" checked>
+                                <span>Business Directories</span>
+                            </label>
+                            <label class="platform-checkbox">
+                                <input type="checkbox" name="platform" value="Trade Portal" checked>
+                                <span>Trade Portals</span>
+                            </label>
+                            <label class="platform-checkbox">
+                                <input type="checkbox" name="platform" value="Google Search" checked>
+                                <span>Google Search Results</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    
+                    <div class="discover-form-actions">
+                        <button type="submit" class="btn btn-primary glow-effect" id="discoverSearchBtn">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            Search Buyers
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div id="discoverLoading" class="discover-loading hidden">
+                <div class="spinner"></div>
+                <p>Searching across platforms for buyer contacts...</p>
+                <p class="text-xs text-muted">This may take 30–60 seconds</p>
+            </div>
+
+            <div id="discoverResultsSection" class="discover-results-section hidden">
+                <div class="discover-results-header">
+                    <div>
+                        <h3>Search Results</h3>
+                        <p class="text-sm text-muted" id="discoverResultsCount">0 unique records found</p>
+                    </div>
+                    <div class="discover-results-actions">
+                        <button class="btn btn-outline btn-sm" id="selectAllBtn">Select All</button>
+                        <button class="btn btn-outline btn-sm" id="exportCsvBtn">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            Export CSV
+                        </button>
+                        <button class="btn btn-primary btn-sm glow-effect" id="importSelectedBtn">
+                            Add Selected to Directory
+                        </button>
+                        <button class="btn btn-primary btn-sm" id="importAllBtn">
+                            Add All to Directory
+                        </button>
+                        <button class="btn btn-primary btn-sm glow-effect" id="sendEmailsBtn">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                                <polyline points="22,6 12,13 2,6"></polyline>
+                            </svg>
+                            Send Emails
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="selectAllCheckbox" title="Select all"></th>
+                                <th>Company Name</th>
+                                <th>Contact Person</th>
+                                <th>Designation</th>
+                                <th>Status</th>
+                                <th>Email Address</th>
+                                <th>Website</th>
+                                <th>Country</th>
+                                <th>Source Platform</th>
+                            </tr>
+                        </thead>
+                        <tbody id="discoverResultsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="discoverEmpty" class="discover-empty hidden">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <p>No buyers found for this search.</p>
+                <p class="text-sm text-muted">Try a different product name, country, or fewer platform filters.</p>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <script src="discover.js"></script>
+    <script>
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            await fetch('/api/logout', { method: 'POST' });
+            window.location.href = 'login.html';
+        });
+    </script>
+</body>
+
+</html>

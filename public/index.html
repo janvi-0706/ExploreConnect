@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExportConnect — Smart Export Operations</title>
+    <meta name="description"
+        content="Streamline your export operations with ExportFlow. Manage buyers, send presentations, and automate outreach — all in one place.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <!-- Navbar -->
+    <nav class="landing-nav glass-panel">
+        <div class="nav-brand">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#navGrad)" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <defs>
+                    <linearGradient id="navGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#3b82f6" />
+                        <stop offset="100%" stop-color="#8b5cf6" />
+                    </linearGradient>
+                </defs>
+                <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+            </svg>
+            <span>ExportConnect</span>
+        </div>
+        <div class="nav-links">
+            <a href="#features">Features</a>
+            <a href="#how-it-works">How It Works</a>
+            <a href="login.html">Login</a>
+            <a href="signup.html" class="btn btn-primary btn-nav">Sign Up</a>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <div class="hero-content slide-down">
+            <div class="hero-badge">
+                <span class="badge">✨ Built for Exporters</span>
+            </div>
+            <h1>Manage Your Export<br><span class="gradient-text">Operations Effortlessly</span></h1>
+            <p class="hero-subtitle">Send presentations to buyers worldwide, manage your contact directory, and compose
+                personalized emails — all from one beautiful dashboard.</p>
+            <div class="hero-cta">
+                <a href="signup.html" class="btn btn-primary btn-lg glow-effect">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="8.5" cy="7" r="4"></circle>
+                        <line x1="20" y1="8" x2="20" y2="14"></line>
+                        <line x1="23" y1="11" x2="17" y2="11"></line>
+                    </svg>
+                    Get Started Free
+                </a>
+                <a href="login.html" class="btn btn-outline btn-lg">Sign In</a>
+            </div>
+        </div>
+        <div class="hero-visual fade-in" style="animation-delay: 0.3s;">
+            <div class="hero-card glass-panel">
+                <div class="hero-card-header">
+                    <div class="dots">
+                        <span class="dot dot-red"></span>
+                        <span class="dot dot-yellow"></span>
+                        <span class="dot dot-green"></span>
+                    </div>
+                    <span class="hero-card-title">Dashboard Preview</span>
+                </div>
+                <div class="hero-card-body">
+                    <div class="mock-row"><span class="mock-name">John</span><span class="mock-company">Zen
+                            Wellness</span><span class="mock-badge-sent">✓ Sent</span></div>
+                    <div class="mock-row"><span class="mock-name">Mike</span><span class="mock-company">Meditation
+                            House</span><span class="mock-badge-pending">● Pending</span></div>
+                    <div class="mock-row"><span class="mock-name">Sarah</span><span class="mock-company">Inner Peace
+                            LLC</span><span class="mock-badge-sent">✓ Sent</span></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features Section -->
+    <section class="features-section" id="features">
+        <div class="section-header fade-in">
+            <h2>Everything You Need</h2>
+            <p>Powerful features to streamline your export workflow</p>
+        </div>
+        <div class="features-grid">
+            <div class="feature-card glass-panel hover-lift fade-in" style="animation-delay: 0.1s;">
+                <div class="feature-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                </div>
+                <h3>Buyer Discovery</h3>
+                <p>Search LinkedIn, company sites, directories, trade portals &amp; Google for wholesalers, distributors, and importers interested in your products.</p>
+            </div>
+            <div class="feature-card glass-panel hover-lift fade-in" style="animation-delay: 0.2s;">
+                <div class="feature-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--secondary)"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                        <polyline points="22,6 12,13 2,6"></polyline>
+                    </svg>
+                </div>
+                <h3>Email Composer</h3>
+                <p>Craft personalized emails with dynamic placeholders like {name} and {company} for each buyer.</p>
+            </div>
+            <div class="feature-card glass-panel hover-lift fade-in" style="animation-delay: 0.3s;">
+                <div class="feature-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+                    </svg>
+                </div>
+                <h3>Bulk Send</h3>
+                <p>Send presentations to all your buyers at once with a single click. Customize the message for each.
+                </p>
+            </div>
+            <div class="feature-card glass-panel hover-lift fade-in" style="animation-delay: 0.4s;">
+                <div class="feature-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                </div>
+                <h3>File Attachments</h3>
+                <p>Upload and send custom files or use the default presentation — drag & drop supported.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works -->
+    <section class="how-section" id="how-it-works">
+        <div class="section-header fade-in">
+            <h2>How It Works</h2>
+            <p>Three simple steps to get started</p>
+        </div>
+        <div class="steps-container">
+            <div class="step-card glass-panel fade-in" style="animation-delay: 0.1s;">
+                <div class="step-number">1</div>
+                <h3>Sign Up</h3>
+                <p>Create your account or sign in to access the dashboard.</p>
+            </div>
+            <div class="step-connector fade-in" style="animation-delay: 0.15s;">→</div>
+            <div class="step-card glass-panel fade-in" style="animation-delay: 0.2s;">
+                <div class="step-number">2</div>
+                <h3>Add Buyers</h3>
+                <p>Build your buyer directory by adding contacts with name, company, and email.</p>
+            </div>
+            <div class="step-connector fade-in" style="animation-delay: 0.25s;">→</div>
+            <div class="step-card glass-panel fade-in" style="animation-delay: 0.3s;">
+                <div class="step-number">3</div>
+                <h3>Send Emails</h3>
+                <p>Compose and send personalized emails with attachments to individuals or all buyers.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer CTA -->
+    <section class="footer-cta">
+        <div class="glass-panel cta-panel fade-in">
+            <h2>Ready to Streamline Your Exports?</h2>
+            <p>Get started today and reach your buyers faster.</p>
+            <a href="signup.html" class="btn btn-primary btn-lg glow-effect">Create Free Account →</a>
+        </div>
+    </section>
+
+    <footer class="landing-footer">
+        <p>© 2026 ExportConnect. All rights reserved.</p>
+    </footer>
+</body>
+
+</html>

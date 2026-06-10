@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExportConnect - Email Generation</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+    <link rel="stylesheet" href="style.css">
+    <script>
+        // Quick auth check
+        fetch('/api/auth/check').then(res => res.json()).then(data => {
+            if (!data.authenticated) window.location.href = 'login.html';
+        });
+    </script>
+</head>
+
+<body class="dashboard-body">
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="dashboard-nav glass-panel">
+        <div class="nav-brand">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="url(#navGrad)" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <defs>
+                    <linearGradient id="navGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#3b82f6" />
+                        <stop offset="100%" stop-color="#8b5cf6" />
+                    </linearGradient>
+                </defs>
+                <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+            </svg>
+            <span>ExportConnect</span>
+        </div>
+        <div class="nav-links dashboard-nav-links">
+            <a href="dashboard.html">Overview</a>
+            <a href="discover.html">Discover</a>
+            <a href="buyers.html">Buyers</a>
+            <a href="emails.html" class="nav-active">Emails</a>
+        </div>
+        <div class="nav-actions">
+            <button class="btn btn-outline btn-sm" id="logoutBtn">Logout</button>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="dashboard-container fade-in emails-page">
+        <div class="panel glass-panel">
+            <div class="panel-header">
+                <div>
+                    <h2>Email Generation</h2>
+                    <p class="text-muted text-sm">Send emails only to buyers interested in your selected product</p>
+                </div>
+            </div>
+
+            <form id="fullComposeEmailForm" class="form-panel-body">
+                <div class="form-group">
+                    <label for="fullComposeProduct">Product <span class="text-danger">*</span></label>
+                    <input type="text" id="fullComposeProduct" class="form-control" list="productSuggestions"
+                        placeholder="e.g. Singing Bowls, Meditation Cushions" required>
+                    <datalist id="productSuggestions"></datalist>
+                    <p class="text-xs text-muted mt-2" id="productBuyerCount">Select a product to see matching buyers</p>
+                </div>
+
+                <div class="form-group">
+                    <label for="fullComposeTarget">To: <span class="text-danger">*</span></label>
+                    <select id="fullComposeTarget" class="form-control" style="background: rgba(0,0,0,0.5);" required>
+                        <option value="all">All buyers for this product</option>
+                        <!-- Options populated by JS -->
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="fullComposeSubject">Subject <span class="text-danger">*</span></label>
+                    <input type="text" id="fullComposeSubject" class="form-control" value="Singing Bowl Presentation" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="fullComposeBody">Message Body <span class="text-danger">*</span></label>
+                    <p class="text-xs text-muted mb-2">You can use placeholders: <code>{name}</code>, <code>{company}</code></p>
+                    <textarea id="fullComposeBody" class="form-control" rows="10" required>Dear {name},
+
+Please find attached our presentation. We look forward to connecting with you!
+
+Best regards</textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Attachment <span class="text-danger">*</span></label>
+                    <p class="text-xs text-muted mb-2">Upload a file to attach (PDF, PPT, PPTX, DOC, DOCX, XLS, XLSX, ZIP, images)</p>
+                    <div class="file-drop-area" id="emailFileDropArea">
+                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <p>Drag & drop your file here, or <span>browse</span></p>
+                        <p class="text-xs text-muted" style="margin-top: 0.5rem;">Max recommended: presentations, documents, PDFs</p>
+                        <input type="file" id="emailFileInput" class="file-input"
+                            accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.zip,.jpg,.jpeg,.png,.txt" required>
+                    </div>
+                    <div id="emailSelectedFile" class="selected-file-name hidden">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                        </svg>
+                        <span id="emailFileNameText"></span>
+                        <button type="button" class="icon-btn" id="emailRemoveFileBtn" title="Remove file">&times;</button>
+                    </div>
+                </div>
+
+                <div class="form-group form-submit-group">
+                    <button type="submit" class="btn btn-primary btn-lg glow-effect w-100" id="submitFullComposeBtn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                        Send Email
+                    </button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <script src="script.js"></script>
+    <script>
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            await fetch('/api/logout', { method: 'POST' });
+            window.location.href = 'login.html';
+        });
+    </script>
+</body>
+
+</htm

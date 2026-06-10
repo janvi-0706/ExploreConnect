@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Test User",
+    "email": "test@export.com",
+    "password": "ab30d89ace61869ad9475bdfb84b5bb5:9954125fdac814cee17c36dc8e095ab9c79e0f1b4787e3a6b4a1e3a846f64d98d3fc4be3321b083d6b43ae16e250dcea1591646f74e51ae5626e953883d6dda9",
+    "createdAt": "2026-06-09T04:57:13.193Z"
+  },
+  {
+    "name": "Test2",
+    "email": "test2@export.com",
+    "password": "f92ce3ed8e4c08ac9a5f81e9ab443f96:9acda41fb9928ccfe99779644b008e09f14ecabde955c5053796035263484e7a657595de33bc5cb2dc53a0a30d054db5d17ab75efec35c530098fc0e860dcf8b",
+    "createdAt": "2026-06-09T04:57:24.794Z"
+  },
+  {
+    "name": "Swara",
+    "email": "swarachaudhari01@gmail.com",
+    "password": "af50596009520a6283bb022c59687608:dfe2c43f6951ee84bc842a01a11c423cfdd9dcf6105d9dccd1816420e2754d6cd1cbbec5b482c953b9c53c35bb7578f85d702ba80b05eef8cb6c1537c42b5b59",
+    "createdAt": "2026-06-09T04:58:54.488Z"
+  }
+]
