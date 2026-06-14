@@ -1,0 +1,7 @@
+node_modules/
+.env
+uploads/
+data/users.json
+data/buyers.csv
+*.log
+.DS_Store

@@ -1,3 +1,4 @@
+require("dotenv").config();
 const cheerio = require("cheerio");
 
 const PLATFORMS = [
@@ -6,6 +7,7 @@ const PLATFORMS = [
   "Business Directory",
   "Trade Portal",
   "Google Search",
+  "Facebook",
 ];
 
 const BUSINESS_TYPES = [
@@ -43,7 +45,6 @@ const BLOCKED_EMAIL_PATTERNS = [
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/gi;
 
-// Pool of realistic User-Agent strings to rotate through
 const USER_AGENTS = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -55,7 +56,6 @@ const USER_AGENTS = [
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0",
 ];
 
-// Keep a single USER_AGENT for backward compat with page-scraping calls
 const USER_AGENT = USER_AGENTS[0];
 
 function getRandomUserAgent() {
@@ -66,7 +66,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Random delay between min and max milliseconds to appear more human-like
 function randomDelay(minMs = 1500, maxMs = 4000) {
   const ms = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
   return sleep(ms);
@@ -94,313 +93,598 @@ function cleanCompanyName(name) {
     .slice(0, 120);
 }
 
-function decodeDuckDuckGoUrl(href) {
+function decodeSearchUrl(href) {
   if (!href) return null;
-  if (href.startsWith("http")) return href;
-  const match = href.match(/uddg=([^&]+)/);
-  if (match) return decodeURIComponent(match[1]);
-  return href;
+  let decoded = href;
+  if (href.startsWith("//")) {
+    decoded = "https:" + href;
+  }
+  const match = decoded.match(/[?&](?:url|q|uddg)=([^&]+)/);
+  if (match) {
+    return decodeURIComponent(match[1]);
+  }
+  if (decoded.startsWith("http")) {
+    return decoded;
+  }
+  return null;
 }
 
-function buildPlatformQueries(product, country) {
-  const countryPart = country ? ` ${country}` : "";
-  const businessTerms = BUSINESS_TYPES.slice(0, 4).join(" OR ");
-
-  return {
-    LinkedIn: `site:linkedin.com/company "${product}" ${businessTerms}${countryPart}`,
-    "Company Websites": `"${product}" ${businessTerms} contact email${countryPart}`,
-    "Business Directory": `"${product}" ${businessTerms} "business directory" email${countryPart}`,
-    "Trade Portal": `"${product}" importer buyer shipments trade data${countryPart}`,
-    "Google Search": `"${product}" importer buyer "shipments"${countryPart}`,
-  };
+function decodeGoogleUrl(href) {
+  return decodeSearchUrl(href);
 }
 
-function getExtraTradeQueries(product, country) {
-  const countryPart = country ? ` ${country}` : "";
-  return [
-    `"${product}" largest importer buyer shipments${countryPart}`,
-    `"${product}" import data buyers list${countryPart}`,
-    `site:volza.com OR site:importgenius.com OR site:panjiva.com "${product}" importer${countryPart}`,
-  ];
+function isGoogleBlocked(html) {
+  if (!html) return false;
+  return (
+    html.includes("detected unusual traffic") ||
+    html.includes("captcha") ||
+    html.includes("sorry/index") ||
+    html.includes("Our systems have detected unusual traffic")
+  );
+}
+
+// --- UTILITIES & HELPERS ---
+
+function normalizeWebsite(urlStr) {
+  if (!urlStr) return "";
+  try {
+    let clean = urlStr.trim().toLowerCase();
+    if (!/^https?:\/\//i.test(clean)) {
+      clean = "http://" + clean;
+    }
+    const parsed = new URL(clean);
+    return parsed.hostname.replace(/^www\./i, "");
+  } catch {
+    return urlStr;
+  }
+}
+
+function domainToCompany(urlStr) {
+  const domain = normalizeWebsite(urlStr);
+  if (!domain) return "";
+  const parts = domain.split(".");
+  const name = parts[0] || "";
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 function scoreEmail(email) {
-  const local = email.split("@")[0].toLowerCase();
-  let best = { designation: "Business Contact", score: 1 };
-
+  const clean = email.toLowerCase().trim();
+  const localPart = clean.split("@")[0] || "";
+  
+  let bestMatch = { score: 1, designation: "General Contact" };
+  
   for (const item of PRIORITY_KEYWORDS) {
-    if (local.includes(item.keyword) && item.score > best.score) {
-      best = { designation: item.designation, score: item.score };
-    }
-  }
-
-  return best;
-}
-
-function emailToContactName(email) {
-  const local = email.split("@")[0];
-  const cleaned = local.replace(/\d+/g, "").replace(/[._-]+/g, " ").trim();
-  if (!cleaned || cleaned.length < 2) return "";
-  return cleaned
-    .split(" ")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
-}
-
-function domainToCompany(url) {
-  try {
-    const hostname = new URL(url.startsWith("http") ? url : `https://${url}`).hostname;
-    const name = hostname.replace(/^www\./, "").split(".")[0];
-    return name.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  } catch {
-    return "";
-  }
-}
-
-function normalizeWebsite(url) {
-  if (!url) return "";
-  try {
-    const parsed = new URL(url.startsWith("http") ? url : `https://${url}`);
-    return parsed.hostname.replace(/^www\./, "");
-  } catch {
-    return url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
-  }
-}
-
-function guessCountryFromUrl(url, fallback = "") {
-  const tldMap = {
-    ".uk": "UK",
-    ".de": "Germany",
-    ".fr": "France",
-    ".au": "Australia",
-    ".ca": "Canada",
-    ".in": "India",
-    ".jp": "Japan",
-    ".cn": "China",
-    ".nl": "Netherlands",
-    ".it": "Italy",
-    ".es": "Spain",
-    ".br": "Brazil",
-  };
-
-  try {
-    const hostname = new URL(url.startsWith("http") ? url : `https://${url}`).hostname;
-    for (const [tld, country] of Object.entries(tldMap)) {
-      if (hostname.endsWith(tld)) return country;
-    }
-  } catch {
-    // ignore
-  }
-
-  return fallback || "Unknown";
-}
-
-const COMPANY_SUFFIXES_LIST = [
-  "PRIVATE LIMITED",
-  "PVT. LTD.",
-  "PVT LTD",
-  "INC.",
-  "INC",
-  "LLC",
-  "LTD.",
-  "LTD",
-  "LIMITED",
-  "CORP.",
-  "CORP",
-  "CO.",
-];
-
-function extractCompaniesFromText(text) {
-  if (!text) return [];
-
-  const found = new Set();
-
-  for (const suffix of COMPANY_SUFFIXES_LIST) {
-    const escaped = suffix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp(
-      `([A-Z][A-Za-z0-9&.,'\\- ]{1,80}\\s+${escaped})\\s*[:\\-–]`,
-      "gi"
-    );
-    let match;
-    while ((match = pattern.exec(text)) !== null) {
-      const name = cleanCompanyName(match[1]);
-      if (name.length >= 4) found.add(name);
-    }
-  }
-
-  const chunks = text.split(/\n/);
-  for (const chunk of chunks) {
-    const trimmed = chunk.replace(/^[\d.\s]+/, "").trim();
-    for (const suffix of COMPANY_SUFFIXES_LIST) {
-      const escaped = suffix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const lineMatch = trimmed.match(
-        new RegExp(`^([A-Z][A-Za-z0-9&.,'\\- ]{1,80}\\s+${escaped})\\s*[:\\-–]`, "i")
-      );
-      if (lineMatch) {
-        const name = cleanCompanyName(lineMatch[1]);
-        if (name.length >= 4) found.add(name);
+    if (localPart.includes(item.keyword)) {
+      if (item.score > bestMatch.score) {
+        bestMatch = { score: item.score, designation: item.designation };
       }
     }
   }
+  
+  return bestMatch;
+}
 
-  return [...found];
+function emailToContactName(email) {
+  const localPart = email.split("@")[0] || "";
+  const generics = ["info", "sales", "contact", "support", "admin", "office", "mail", "hello", "careers", "jobs"];
+  if (generics.includes(localPart)) return "";
+  
+  const parts = localPart.split(/[._-]/).filter(Boolean);
+  if (parts.length === 0) return "";
+  
+  return parts
+    .map(p => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(" ");
 }
 
 function titleToCompanyName(title) {
   if (!title) return "";
+  const parts = title.split(/[|\-–—:]/);
+  for (const part of parts) {
+    const clean = part.trim();
+    if (COMPANY_SUFFIXES.test(clean)) {
+      return clean;
+    }
+  }
+  const fallback = parts[0]?.trim();
+  if (fallback && fallback.length > 3 && fallback.length < 50) {
+    return fallback;
+  }
+  return title.trim().slice(0, 50);
+}
 
-  let name = title.split("|")[0].split(" - ")[0].split(":")[0].trim();
-  name = cleanCompanyName(name);
-
-  if (name.length < 4) return "";
-  if (/^(top|best|list|buyers?|importers?|how to|what is)/i.test(name)) return "";
-
-  return name;
+function guessCountryFromUrl(urlStr, defaultCountry = "Unknown") {
+  const domain = normalizeWebsite(urlStr);
+  if (!domain) return defaultCountry;
+  const ext = domain.split(".").pop();
+  
+  const countryMapping = {
+    uk: "United Kingdom",
+    us: "USA",
+    ca: "Canada",
+    au: "Australia",
+    de: "Germany",
+    fr: "France",
+    it: "Italy",
+    nl: "Netherlands",
+    in: "India",
+    np: "Nepal",
+    jp: "Japan",
+    cn: "China",
+    nz: "New Zealand",
+    sg: "Singapore",
+    my: "Malaysia",
+    za: "South Africa",
+  };
+  
+  return countryMapping[ext] || defaultCountry;
 }
 
 function isImporterContext(text) {
-  return /importer|import|buyer|shipments?|wholesale|distributor|procurement|sourcing/i.test(text || "");
+  if (!text) return false;
+  const keywords = [
+    "import", "export", "wholesaler", "wholesale", "distributor", "distribution",
+    "retailer", "buyer", "procurement", "sourcing", "purchasing", "supplier", "dealer"
+  ];
+  const lower = text.toLowerCase();
+  return keywords.some(k => lower.includes(k));
 }
 
-async function fetchWithTimeout(url, timeoutMs = 10000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+function extractCompaniesFromText(text) {
+  if (!text) return [];
+  const results = [];
+  const regex = /([A-Z][a-zA-Z0-9&\s]{2,40}\s+(?:LLC|LTD|Inc|Incorporated|Corporation|Corp|Limited|GmbH|Co\.?))/g;
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    if (match[1]) {
+      const clean = match[1].trim().replace(/\s+/g, " ");
+      if (clean.length > 3) {
+        results.push(clean);
+      }
+    }
+  }
+  return [...new Set(results)].slice(0, 5);
+}
 
+async function fetchWithTimeout(url, timeout = 10000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, {
       headers: {
         "User-Agent": getRandomUserAgent(),
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },
-      signal: controller.signal,
-      redirect: "follow",
+      signal: controller.signal
     });
-    clearTimeout(timer);
-
-    if (!response.ok) return null;
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("text/html") && !contentType.includes("text/plain")) {
-      return null;
+    clearTimeout(id);
+    if (response.ok) {
+      return await response.text();
     }
-
-    return await response.text();
-  } catch {
-    clearTimeout(timer);
-    return null;
+  } catch (err) {
+    console.log(`[Fetch] Timeout/Error fetching website ${url}: ${err.message}`);
+  } finally {
+    clearTimeout(id);
   }
+  return null;
 }
 
-// Detect whether the HTML response is a bot-detection/CAPTCHA page
-function isDuckDuckGoCaptcha(html) {
-  if (!html) return false;
-  return (
-    html.includes("anomaly-modal") ||
-    html.includes("challenge-form") ||
-    html.includes("bots use DuckDuckGo") ||
-    html.includes("confirm this search was made by a human")
-  );
+function buildPlatformQueries(product, country, city) {
+  const location = city || country || "";
+  const locStr = location ? ` "${location}"` : "";
+  
+  return {
+    "LinkedIn": `site:linkedin.com/company/ "${product}" (wholesaler OR importer OR buyer OR distributor)${locStr}`,
+    "Company Websites": `"${product}" (wholesaler OR distributor OR importer OR buyer OR store)${locStr}`,
+    "Business Directory": `(site:yelp.com OR site:yellowpages.com OR site:thomasnet.com) "${product}"${locStr}`,
+    "Trade Portal": `(site:go4worldbusiness.com OR site:tradekey.com OR site:alibaba.com) "${product}"${locStr}`,
+    "Google Search": `"${product}" (importer OR buyer OR wholesaler)${locStr}`,
+    "Facebook": `site:facebook.com "${product} wholesaler"${locStr}`,
+  };
 }
 
-async function searchDuckDuckGo(query, maxResults = 8) {
-  const MAX_RETRIES = 3;
-  let lastHtml = null;
+function getExtraTradeQueries(product, country, city) {
+  return [
+    `site:go4worldbusiness.com/buyers/ "${product}"`,
+    `site:tradekey.com/buy-offers/ "${product}"`
+  ];
+}
 
-  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    // Increase delay between retries with some randomization
-    if (attempt > 0) {
-      const backoffMs = (attempt * 3000) + Math.floor(Math.random() * 3000) + 2000;
-      console.log(`[DuckDuckGo] Retry ${attempt}/${MAX_RETRIES} — waiting ${backoffMs}ms...`);
-      await sleep(backoffMs);
-    }
+function getExtraCityQueries(product, city) {
+  if (!city) return [];
+  return [
+    `"${product}" store in "${city}"`,
+    `"${product}" wholesale in "${city}"`
+  ];
+}
 
-    const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    const ua = getRandomUserAgent();
+function extractCountryFromComponents(components) {
+  if (!components || !Array.isArray(components)) return "";
+  const countryComponent = components.find(c => c.types && c.types.includes("country"));
+  return countryComponent ? countryComponent.long_name : "";
+}
 
+// --- SEARCH ENGINE PROVIDERS ---
+
+/**
+ * Searches using Google Custom Search API
+ */
+async function searchCustomSearch(query, maxResults = 8) {
+  const cseApiKey = process.env.GOOGLE_SEARCH_API_KEY || process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
+  const cseId = process.env.GOOGLE_CSE_ID || process.env.GOOGLE_CUSTOM_SEARCH_CX;
+
+  if (cseApiKey && cseId) {
+    console.log(`[Custom Search] Running Google CSE search for: "${query}"`);
     try {
-      const response = await fetch(searchUrl, {
-        headers: {
-          "User-Agent": ua,
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-          "Accept-Encoding": "gzip, deflate, br",
-          Referer: "https://html.duckduckgo.com/",
-          DNT: "1",
-          Connection: "keep-alive",
-          "Upgrade-Insecure-Requests": "1",
-          "Cache-Control": "max-age=0",
-        },
-        signal: controller.signal,
-        redirect: "follow",
-      });
-      clearTimeout(timer);
-
-      if (!response.ok) {
-        console.log(`[DuckDuckGo] HTTP ${response.status} for query: ${query.slice(0, 60)}...`);
-        continue;
-      }
-
-      const html = await response.text();
-      lastHtml = html;
-
-      // Check if we got a CAPTCHA page
-      if (isDuckDuckGoCaptcha(html)) {
-        console.log(`[DuckDuckGo] CAPTCHA detected on attempt ${attempt + 1} for: ${query.slice(0, 60)}...`);
-        continue;
-      }
-
-      // Parse successful results
-      const $ = cheerio.load(html);
-      const results = [];
-
-      $(".result, .web-result").each((_, el) => {
-        if (results.length >= maxResults) return false;
-
-        const link = $(el).find("a.result__a, a.result-link").first();
-        const title = link.text().trim();
-        const href = decodeDuckDuckGoUrl(link.attr("href"));
-        const snippet = $(el).find(".result__snippet, .result-snippet").text().trim();
-
-        if (href && title) {
-          results.push({ title, url: href, snippet });
+      const url = `https://www.googleapis.com/customsearch/v1?key=${cseApiKey}&cx=${cseId}&q=${encodeURIComponent(query)}&num=${maxResults}`;
+      const response = await fetch(url);
+      if (response.ok) {
+        const data = await response.json();
+        if (data.items && Array.isArray(data.items)) {
+          return data.items.map(item => ({
+            title: item.title || "",
+            url: item.link || "",
+            snippet: item.snippet || ""
+          }));
         }
-      });
-
-      if (results.length > 0) {
-        return results;
+      } else {
+        const errText = await response.text();
+        console.log(`[Custom Search] API call failed: ${response.status}. Details: ${errText}`);
       }
-
-      // Got a valid page but no results parsed — try alternate selectors
-      const altResults = [];
-      $("a[href*='uddg=']").each((_, el) => {
-        if (altResults.length >= maxResults) return false;
-        const $link = $(el);
-        const title = $link.text().trim();
-        const href = decodeDuckDuckGoUrl($link.attr("href"));
-        if (href && title && title.length > 5) {
-          const snippet = $link.parent().text().replace(title, "").trim().slice(0, 300);
-          altResults.push({ title, url: href, snippet });
-        }
-      });
-
-      if (altResults.length > 0) {
-        return altResults;
-      }
-
-      // Page loaded but truly no results (empty search, not CAPTCHA)
-      console.log(`[DuckDuckGo] No results parsed on attempt ${attempt + 1} for: ${query.slice(0, 60)}...`);
-
     } catch (err) {
-      clearTimeout(timer);
-      console.log(`[DuckDuckGo] Fetch error on attempt ${attempt + 1}: ${err.message}`);
+      console.log(`[Custom Search] Error: ${err.message}`);
+    }
+  }
+  return null;
+}
+
+/**
+ * Searches using Serper.dev API (Google Search - 2,500 free queries, card-free)
+ */
+async function searchSerper(query, maxResults = 8) {
+  const apiKey = process.env.SERPER_API_KEY;
+  if (!apiKey) return null;
+
+  console.log(`[Serper] Running Google Search for: "${query}"`);
+  try {
+    const response = await fetch("https://google.serper.dev/search", {
+      method: "POST",
+      headers: {
+        "X-API-KEY": apiKey,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        q: query,
+        num: maxResults
+      })
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.organic && Array.isArray(data.organic)) {
+        return data.organic.map(item => ({
+          title: item.title || "",
+          url: item.link || item.url || "",
+          snippet: item.snippet || ""
+        }));
+      }
+    } else {
+      console.log(`[Serper] API call failed: ${response.status}`);
+    }
+  } catch (err) {
+    console.error("[Serper] Error:", err.message);
+  }
+  return null;
+}
+
+/**
+ * Searches using free public SearxNG instances
+ */
+async function searchSearxNG(query, maxResults = 8) {
+  const instances = [
+    "https://searx.be",
+    "https://search.disclosure.gdn",
+    "https://searx.urih.com",
+    "https://searx.work"
+  ];
+  
+  for (const instance of instances) {
+    try {
+      const url = `${instance}/search?q=${encodeURIComponent(query)}&format=json`;
+      console.log(`[SearxNG] Trying instance ${instance} for query: "${query}"`);
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": getRandomUserAgent()
+        }
+      });
+      
+      if (response.ok) {
+        const data = await response.json();
+        if (data.results && Array.isArray(data.results)) {
+          return data.results.slice(0, maxResults).map(item => ({
+            title: item.title || "",
+            url: item.url || "",
+            snippet: item.content || item.snippet || ""
+          }));
+        }
+      }
+    } catch (err) {
+      console.log(`[SearxNG] Instance ${instance} failed: ${err.message}`);
+    }
+  }
+  return null;
+}
+
+/**
+ * Fallback organic search via DuckDuckGo HTML site
+ */
+async function searchDuckDuckGo(query, maxResults = 8) {
+  console.log(`[DuckDuckGo] Running HTML scraping for: "${query}"`);
+  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const ua = getRandomUserAgent();
+  
+  try {
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": ua,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      }
+    });
+    
+    if (!response.ok) {
+      console.log(`[DuckDuckGo] HTTP ${response.status} for query: ${query}`);
+      return [];
+    }
+    
+    const html = await response.text();
+    const $ = cheerio.load(html);
+    const results = [];
+    
+    $(".web-result").each((_, el) => {
+      if (results.length >= maxResults) return false;
+      const $el = $(el);
+      const linkEl = $el.find(".result__title a");
+      const href = linkEl.attr("href");
+      const resolvedUrl = decodeSearchUrl(href);
+      
+      if (!resolvedUrl || resolvedUrl.includes("duckduckgo.com")) return;
+      
+      const title = linkEl.text().trim();
+      const snippet = $el.find(".result__snippet").text().trim();
+      
+      if (title && resolvedUrl) {
+        results.push({ title, url: resolvedUrl, snippet });
+      }
+    });
+    
+    return results;
+  } catch (err) {
+    console.log(`[DuckDuckGo] Search error: ${err.message}`);
+    return [];
+  }
+}
+
+/**
+ * Integrated Search Engine router (Google CSE -> Serper -> SearxNG -> DDG)
+ */
+async function searchSearchEngine(query, maxResults = 8) {
+  const cseResults = await searchCustomSearch(query, maxResults);
+  if (cseResults && cseResults.length > 0) return cseResults;
+
+  const serperResults = await searchSerper(query, maxResults);
+  if (serperResults && serperResults.length > 0) return serperResults;
+
+  const searxResults = await searchSearxNG(query, maxResults);
+  if (searxResults && searxResults.length > 0) return searxResults;
+
+  return await searchDuckDuckGo(query, maxResults);
+}
+
+// --- LOCATION FINDERS ---
+
+/**
+ * Searches places via Google Places API
+ */
+async function searchGooglePlaces(product, city, country, maxResults = 15) {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.PLACES_API_KEY;
+  if (!apiKey) return [];
+
+  const queries = [
+    `${product} wholesaler in ${city} ${country}`.trim(),
+    `${product} importer in ${city} ${country}`.trim(),
+    `${product} distributor in ${city} ${country}`.trim(),
+    `${product} store in ${city} ${country}`.trim()
+  ];
+
+  const allPlaces = [];
+  const seenPlaceIds = new Set();
+
+  for (const query of queries) {
+    try {
+      console.log(`[Google Maps] Querying Places API for: "${query}"`);
+      const newApiUrl = "https://places.googleapis.com/v1/places:searchText";
+      const response = await fetch(newApiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.websiteUri,places.internationalPhoneNumber,places.addressComponents"
+        },
+        body: JSON.stringify({
+          textQuery: query,
+          maxResultCount: Math.min(maxResults, 10)
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.places && Array.isArray(data.places)) {
+          for (const place of data.places) {
+            if (seenPlaceIds.has(place.id)) continue;
+            seenPlaceIds.add(place.id);
+            
+            const name = place.displayName?.text || "";
+            const address = place.formattedAddress || "";
+            const website = place.websiteUri || "";
+            const phone = place.internationalPhoneNumber || "";
+            const placeCountry = extractCountryFromComponents(place.addressComponents) || country || "Unknown";
+
+            allPlaces.push({
+              name,
+              address,
+              website,
+              phone,
+              country: placeCountry,
+              source: "Google Maps"
+            });
+          }
+        }
+      } else {
+        // Fallback to legacy
+        const legacyUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&key=${apiKey}`;
+        const legacyRes = await fetch(legacyUrl);
+        if (legacyRes.ok) {
+          const legacyData = await legacyRes.json();
+          if (legacyData.results && Array.isArray(legacyData.results)) {
+            const topResults = legacyData.results.slice(0, 5);
+            for (const item of topResults) {
+              if (seenPlaceIds.has(item.place_id)) continue;
+              seenPlaceIds.add(item.place_id);
+
+              const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${item.place_id}&fields=name,formatted_address,website,international_phone_number,address_components&key=${apiKey}`;
+              const detailsRes = await fetch(detailsUrl);
+              let website = "";
+              let phone = "";
+              let placeCountry = country || "Unknown";
+
+              if (detailsRes.ok) {
+                const detailsData = await detailsRes.json();
+                if (detailsData.result) {
+                  const r = detailsData.result;
+                  website = r.website || "";
+                  phone = r.international_phone_number || "";
+                  placeCountry = extractCountryFromComponents(r.address_components) || placeCountry;
+                }
+              }
+
+              allPlaces.push({
+                name: item.name || "",
+                address: item.formatted_address || "",
+                website,
+                phone,
+                country: placeCountry,
+                source: "Google Maps (Legacy)"
+              });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error(`[Google Maps] Place search error for "${query}":`, err.message);
+    }
+    await sleep(200);
+    if (allPlaces.length >= maxResults) break;
+  }
+
+  return allPlaces;
+}
+
+/**
+ * Searches places via OpenStreetMap Nominatim API (100% Free & Card-Free)
+ */
+async function searchOpenStreetMap(product, city, country, maxResults = 15) {
+  console.log(`[OpenStreetMap] Querying Nominatim for local businesses...`);
+  const location = `${city} ${country}`.trim();
+  
+  const searchQueries = [
+    `${product} in ${location}`,
+    `gift shop in ${location}`,
+    `wholesale in ${location}`,
+    `importer in ${location}`
+  ];
+
+  const allPlaces = [];
+  const seenNames = new Set();
+
+  for (const q of searchQueries) {
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&extratags=1&limit=${Math.min(maxResults, 10)}`;
+      
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": "ExportConnect/1.0 (swarachaudhari01@gmail.com)"
+        }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data)) {
+          for (const item of data) {
+            const name = item.name || item.address?.shop || item.address?.amenity || "";
+            if (!name || name.length < 3) continue;
+            
+            const normalizedName = normalizeCompanyKey(name);
+            if (seenNames.has(normalizedName)) continue;
+            seenNames.add(normalizedName);
+
+            const road = item.address?.road || "";
+            const postcode = item.address?.postcode || "";
+            const itemCity = item.address?.city || item.address?.town || item.address?.suburb || city || "";
+            const itemCountry = item.address?.country || country || "Unknown";
+            const address = [road, itemCity, postcode, itemCountry].filter(Boolean).join(", ");
+
+            let website = item.extratags?.website || item.extratags?.["contact:website"] || "";
+            let phone = item.extratags?.phone || item.extratags?.["contact:phone"] || "";
+
+            allPlaces.push({
+              name,
+              address,
+              website,
+              phone,
+              country: itemCountry,
+              source: "OpenStreetMap"
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.error(`[OpenStreetMap] Error for query "${q}":`, err.message);
+    }
+    
+    await sleep(1000); // Nominatim maximum rate compliance
+    if (allPlaces.length >= maxResults) break;
+  }
+
+  // Lookup websites for OSM results without website using organic search engine
+  console.log(`[OpenStreetMap] Found ${allPlaces.length} places. Looking up websites...`);
+  for (let i = 0; i < Math.min(allPlaces.length, 5); i++) {
+    const place = allPlaces[i];
+    if (!place.website) {
+      try {
+        const searchQuery = `"${place.name}" "${city}" website`;
+        const searchResults = await searchSearchEngine(searchQuery, 1);
+        if (searchResults && searchResults.length > 0) {
+          const matchedUrl = searchResults[0].url;
+          if (matchedUrl && !matchedUrl.includes("yelp.com") && !matchedUrl.includes("facebook.com")) {
+            console.log(`[OpenStreetMap] Discovered website for ${place.name}: ${matchedUrl}`);
+            place.website = matchedUrl;
+          }
+        }
+      } catch (err) {
+        // Ignore lookup error
+      }
+      await sleep(200);
     }
   }
 
-  console.log(`[DuckDuckGo] All ${MAX_RETRIES} attempts exhausted for: ${query.slice(0, 60)}...`);
-  return [];
+  return allPlaces;
+}
+
+// --- ORCHESTRATION ---
+
+async function searchGoogle(query, maxResults = 8) {
+  return await searchSearchEngine(query, maxResults);
 }
 
 function extractEmailsFromText(text) {
@@ -437,8 +721,8 @@ function buildLead({
     contactPerson: contactPerson || (email ? emailToContactName(email) : ""),
     designation: email ? designation : "Importer / Buyer",
     email: email || "",
-    website,
-    country,
+    website: website || "",
+    country: country || "Unknown",
     sourcePlatform,
     productsInterestedIn: product,
     hasEmail: Boolean(hasEmail && email),
@@ -606,7 +890,7 @@ function registerLead(lead, existingEmails, existingCompanies) {
 }
 
 async function searchPlatform(platform, query, product, country, existingEmails, existingCompanies) {
-  const searchResults = await searchDuckDuckGo(query, 8);
+  const searchResults = await searchSearchEngine(query, 8);
   const buyers = [];
 
   for (const result of searchResults) {
@@ -636,6 +920,7 @@ async function searchPlatform(platform, query, product, country, existingEmails,
 async function search({
   product,
   country = "",
+  city = "",
   platforms = PLATFORMS,
   existingEmails = new Set(),
   existingCompanies = new Set(),
@@ -645,16 +930,77 @@ async function search({
   }
 
   const selectedPlatforms = platforms.length ? platforms : PLATFORMS;
-  const queries = buildPlatformQueries(product.trim(), country.trim());
   const emailSet = new Set([...existingEmails].map((e) => e.toLowerCase()));
   const companySet = new Set([...existingCompanies].map((c) => normalizeCompanyKey(c)));
   const allResults = [];
 
+  // --- 1. LOCAL MAPS BUSINESS SEARCH ---
+  let physicalPlaces = [];
+  const mapsApiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.PLACES_API_KEY;
+  if (mapsApiKey) {
+    console.log("[Discover] Querying Google Maps Places API...");
+    try {
+      physicalPlaces = await searchGooglePlaces(product.trim(), city.trim(), country.trim(), 10);
+    } catch (err) {
+      console.error("[Discover] Google Places API error:", err.message);
+    }
+  } else {
+    console.log("[Discover] Using FREE OpenStreetMap local discovery...");
+    try {
+      physicalPlaces = await searchOpenStreetMap(product.trim(), city.trim(), country.trim(), 10);
+    } catch (err) {
+      console.error("[Discover] OpenStreetMap local search error:", err.message);
+    }
+  }
+
+  // Convert map locations to buyer leads
+  for (const place of physicalPlaces) {
+    let emails = [];
+    if (place.website) {
+      try {
+        const crawledLeads = await extractLeadsFromPage({ url: place.website, title: place.name }, place.source, product.trim(), place.country);
+        emails = crawledLeads.map(l => l.email).filter(Boolean);
+      } catch (err) {
+        console.log(`[Discover] Website crawl failed for ${place.website}: ${err.message}`);
+      }
+    }
+
+    if (emails.length === 0 && place.website) {
+      const domain = normalizeWebsite(place.website);
+      emails = ["info", "sales", "contact", "office"].map(role => `${role}@${domain}`);
+    }
+
+    const primaryEmail = emails[0] || "";
+    const lead = buildLead({
+      companyName: place.name,
+      email: primaryEmail,
+      designation: primaryEmail ? scoreEmail(primaryEmail).designation : "Importer / Buyer",
+      website: place.website,
+      country: place.country,
+      sourcePlatform: place.source,
+      product: product.trim(),
+      hasEmail: Boolean(primaryEmail),
+    });
+
+    if (lead && !isDuplicateLead(lead, emailSet, companySet, allResults)) {
+      registerLead(lead, emailSet, companySet);
+      allResults.push(lead);
+    }
+  }
+
+  // --- 2. ORGANIC WEB / LINKEDIN SEARCH (RUNNING SIMULTANEOUSLY) ---
+  console.log("[Discover] Querying search engines for organic web/LinkedIn leads simultaneously...");
+  const queries = buildPlatformQueries(product.trim(), country.trim(), city.trim());
+  
   for (const platform of selectedPlatforms) {
     const queriesToRun = [queries[platform]].filter(Boolean);
 
     if (platform === "Trade Portal") {
-      queriesToRun.push(...getExtraTradeQueries(product.trim(), country.trim()));
+      queriesToRun.push(...getExtraTradeQueries(product.trim(), country.trim(), city.trim()));
+    }
+
+    if (platform === "Google Search" && city.trim()) {
+      queriesToRun.push(...getExtraCityQueries(product.trim(), city.trim()));
     }
 
     for (const query of queriesToRun) {
@@ -673,11 +1019,11 @@ async function search({
           registerLead(buyer, emailSet, companySet);
           allResults.push(buyer);
         }
-      } catch {
-        // Continue with other queries
+      } catch (err) {
+        console.error(`[Discover] Error in platform "${platform}" query "${query}":`, err.message);
       }
 
-      await randomDelay(2000, 5000);
+      await randomDelay(1500, 3000);
       if (allResults.length >= 25) break;
     }
 

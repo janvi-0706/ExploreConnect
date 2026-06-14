@@ -1,16 +1,22 @@
 {
-  "name": "export-api",
+  "name": "export-connect",
   "version": "1.0.0",
-  "description": "",
-  "main": "sendEmails.js",
+  "description": "Lead generation and outreach platform for Singing Bowl exporters",
+  "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "NODE_ENV=development node server.js",
+    "debug": "DEBUG=true NODE_ENV=development node server.js"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": ["export", "lead-generation", "outreach", "singing-bowls"],
+  "author": "ExportConnect Team",
   "license": "ISC",
   "type": "commonjs",
+  "engines": {
+    "node": ">=14.0.0",
+    "npm": ">=6.0.0"
+  },
   "dependencies": {
     "cheerio": "^1.2.0",
     "csv-parser": "^3.2.1",
@@ -18,7 +24,11 @@
     "express": "^5.2.1",
     "express-session": "^1.19.0",
     "googleapis": "^172.0.0",
-    "multer": "^2.1.1",
-    "nodemailer": "^8.0.8"
+    "multer": "^2.1.1"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^6.3.3"
   }
 }
+

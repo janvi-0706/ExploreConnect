@@ -205,6 +205,9 @@ app.get("/api/auth/check", (req, res) => {
 function readBuyers() {
   return new Promise((resolve, reject) => {
     const buyers = [];
+    if (!fs.existsSync(path.join(__dirname, "data/buyers.csv"))) {
+      return resolve([]);
+    }
     fs.createReadStream(path.join(__dirname, "data/buyers.csv"))
       .pipe(csv())
       .on("data", (row) => {
@@ -217,6 +220,7 @@ function readBuyers() {
           country: row["Country"] || "",
           sourcePlatform: row["Source Platform"] || "",
           productsInterestedIn: row["Products Interested In"] || "",
+          createdBy: row["Created By"] || "",
         });
       })
       .on("end", () => {
@@ -229,8 +233,8 @@ function readBuyers() {
 }
 
 // Function to add a buyer to the CSV with all fields
-function addBuyerToCSV(buyer) {
-  const csvLine = `\n"${buyer.companyName || ""}","${buyer.contactPerson || ""}","${buyer.designation || ""}","${buyer.email || ""}","${buyer.website || ""}","${buyer.country || ""}","${buyer.sourcePlatform || ""}","${buyer.productsInterestedIn || ""}"`;
+function addBuyerToCSV(buyer, createdBy = "") {
+  const csvLine = `\n"${buyer.companyName || ""}","${buyer.contactPerson || ""}","${buyer.designation || ""}","${buyer.email || ""}","${buyer.website || ""}","${buyer.country || ""}","${buyer.sourcePlatform || ""}","${buyer.productsInterestedIn || ""}","${createdBy || ""}"`;
   fs.appendFileSync(path.join(__dirname, "data/buyers.csv"), csvLine);
 }
 
@@ -317,20 +321,26 @@ function filterBuyersByProduct(buyers, product) {
 }
 
 // Function to check for duplicate emails
-async function hasDuplicateEmail(email) {
+async function hasDuplicateEmail(email, userEmail) {
   const buyers = await readBuyers();
-  return buyers.some(b => b.email.trim().toLowerCase() === email.trim().toLowerCase());
+  return buyers.some(b => 
+    b.email.trim().toLowerCase() === email.trim().toLowerCase() &&
+    b.createdBy.trim().toLowerCase() === userEmail.trim().toLowerCase()
+  );
 }
 
 // Function to remove a buyer from the CSV
-async function removeBuyerFromCSV(emailToRemove) {
+async function removeBuyerFromCSV(emailToRemove, userEmail) {
   const buyers = await readBuyers();
-  const updatedBuyers = buyers.filter(b => b.email.trim().toLowerCase() !== emailToRemove.trim().toLowerCase());
+  const updatedBuyers = buyers.filter(b => 
+    !(b.email.trim().toLowerCase() === emailToRemove.trim().toLowerCase() &&
+      b.createdBy.trim().toLowerCase() === userEmail.trim().toLowerCase())
+  );
   
   // Re-write the CSV
-  const header = "Company Name,Contact Person,Designation,Email Address,Website,Country,Source Platform,Products Interested In";
+  const header = "Company Name,Contact Person,Designation,Email Address,Website,Country,Source Platform,Products Interested In,Created By";
   const rows = updatedBuyers.map(b => 
-    `"${b.companyName || ""}","${b.contactPerson || ""}","${b.designation || ""}","${b.email || ""}","${b.website || ""}","${b.country || ""}","${b.sourcePlatform || ""}","${b.productsInterestedIn || ""}"`
+    `"${b.companyName || ""}","${b.contactPerson || ""}","${b.designation || ""}","${b.email || ""}","${b.website || ""}","${b.country || ""}","${b.sourcePlatform || ""}","${b.productsInterestedIn || ""}","${b.createdBy || ""}"`
   ).join("\n");
   const newCsvContent = `${header}\n${rows}`;
   
@@ -447,8 +457,13 @@ async function sendEmailToRecipient(recipientEmail, recipientName, filePath, cus
 app.get("/api/buyers", requireAuth, async (req, res) => {
   try {
     const allBuyers = await readBuyers();
+    const userEmail = (req.session.userEmail || "").trim().toLowerCase();
+    
+    // Filter by currently logged-in user
+    const userBuyers = allBuyers.filter((b) => b.createdBy && b.createdBy.trim().toLowerCase() === userEmail);
+    
     const product = (req.query.product || "").trim();
-    const buyers = product ? filterBuyersByProduct(allBuyers, product) : allBuyers;
+    const buyers = product ? filterBuyersByProduct(userBuyers, product) : userBuyers;
 
     res.json({
       success: true,
@@ -465,6 +480,7 @@ app.get("/api/buyers", requireAuth, async (req, res) => {
 app.post("/api/buyers", requireAuth, async (req, res) => {
   try {
     const { companyName, contactPerson, designation, email, website, country, sourcePlatform, productsInterestedIn } = req.body;
+    const userEmail = (req.session.userEmail || "").trim();
 
     // Validate required fields
     if (!email || !companyName) {
@@ -483,7 +499,7 @@ app.post("/api/buyers", requireAuth, async (req, res) => {
     }
 
     // Check for duplicate email
-    if (await hasDuplicateEmail(email)) {
+    if (await hasDuplicateEmail(email, userEmail)) {
       return res.status(409).json({
         success: false,
         error: "A buyer with this email already exists (duplicate email)",
@@ -499,7 +515,7 @@ app.post("/api/buyers", requireAuth, async (req, res) => {
       country: country || "", 
       sourcePlatform: sourcePlatform || "",
       productsInterestedIn: productsInterestedIn || ""
-    });
+    }, userEmail);
 
     res.json({
       success: true,
@@ -514,16 +530,22 @@ app.post("/api/buyers", requireAuth, async (req, res) => {
 app.delete("/api/buyers/:email", requireAuth, async (req, res) => {
   try {
     const targetEmail = req.params.email;
+    const userEmail = (req.session.userEmail || "").trim();
     const existingBuyers = await readBuyers();
     
-    if (!existingBuyers.find((b) => b.email.trim().toLowerCase() === targetEmail.trim().toLowerCase())) {
+    const hasBuyer = existingBuyers.some(
+      (b) => b.email.trim().toLowerCase() === targetEmail.trim().toLowerCase() &&
+             b.createdBy.trim().toLowerCase() === userEmail.toLowerCase()
+    );
+
+    if (!hasBuyer) {
       return res.status(404).json({
         success: false,
         error: "Buyer not found",
       });
     }
 
-    await removeBuyerFromCSV(targetEmail);
+    await removeBuyerFromCSV(targetEmail, userEmail);
 
     res.json({
       success: true,
@@ -537,7 +559,7 @@ app.delete("/api/buyers/:email", requireAuth, async (req, res) => {
 // Route: Discover buyers via web search
 app.post("/api/discover/search", requireAuth, async (req, res) => {
   try {
-    const { product, country, platforms } = req.body;
+    const { product, country, city, platforms } = req.body;
 
     if (!product || !product.trim()) {
       return res.status(400).json({
@@ -546,60 +568,49 @@ app.post("/api/discover/search", requireAuth, async (req, res) => {
       });
     }
 
+    const userEmail = (req.session.userEmail || "").trim().toLowerCase();
     const existingBuyers = await readBuyers();
+    const userBuyers = existingBuyers.filter((b) => b.createdBy && b.createdBy.trim().toLowerCase() === userEmail);
     const existingEmails = new Set(
-      existingBuyers.map((b) => b.email.trim().toLowerCase()).filter(Boolean)
+      userBuyers.map((b) => b.email.trim().toLowerCase()).filter(Boolean)
     );
     const existingCompanies = new Set(
-      existingBuyers
+      userBuyers
         .map((b) => discoverBuyers.normalizeCompanyKey(b.companyName))
         .filter(Boolean)
     );
 
-    const directoryMatches = existingBuyers
-      .filter((b) => buyerMatchesProduct(b, product))
-      .filter((b) => buyerMatchesCountry(b, country))
-      .map((b) => mapDirectoryBuyerToLead(b, product.trim()));
-
     const webResults = await discoverBuyers.search({
       product: product.trim(),
       country: (country || "").trim(),
+      city: (city || "").trim(),
       platforms: platforms || discoverBuyers.PLATFORMS,
       existingEmails,
       existingCompanies,
     });
 
-    console.log(`[Discover] Product: "${product}" — Directory matches: ${directoryMatches.length}, Web results: ${webResults.length}`);
+    console.log(`[Discover] Product: "${product}" — Web results: ${webResults.length}`);
 
     const merged = [];
     const seen = new Set();
 
-    for (const lead of directoryMatches) {
-      const key = leadDedupeKey(lead);
-      if (!key || key === "company:" || seen.has(key)) continue;
-      seen.add(key);
-      merged.push(lead);
-    }
-
     for (const lead of webResults) {
+      if (!lead.email || !lead.email.trim()) continue;
       const key = leadDedupeKey(lead);
       if (!key || key === "company:" || seen.has(key)) continue;
       seen.add(key);
       merged.push({ ...lead, inDirectory: false });
     }
 
-    const directoryCount = merged.filter((r) => r.inDirectory).length;
-    const newCount = merged.length - directoryCount;
-
     res.json({
       success: true,
       count: merged.length,
-      directoryCount,
-      newCount,
+      directoryCount: 0,
+      newCount: merged.length,
       results: merged,
       message:
         merged.length > 0
-          ? `Found ${merged.length} match${merged.length === 1 ? "" : "es"} (${directoryCount} from directory${newCount ? `, ${newCount} new from web` : ""})`
+          ? `Found ${merged.length} match${merged.length === 1 ? "" : "es"} from real-time search`
           : "No buyers found. Try a different product or country.",
     });
   } catch (error) {
@@ -611,6 +622,7 @@ app.post("/api/discover/search", requireAuth, async (req, res) => {
 app.post("/api/discover/import", requireAuth, async (req, res) => {
   try {
     const { buyers } = req.body;
+    const userEmail = (req.session.userEmail || "").trim();
 
     if (!Array.isArray(buyers) || buyers.length === 0) {
       return res.status(400).json({
@@ -625,6 +637,7 @@ app.post("/api/discover/import", requireAuth, async (req, res) => {
     const existingBuyers = await readBuyers();
     const existingCompanyKeys = new Set(
       existingBuyers
+        .filter((b) => b.createdBy && b.createdBy.toLowerCase() === userEmail.toLowerCase())
         .map((b) => discoverBuyers.normalizeCompanyKey(b.companyName))
         .filter(Boolean)
     );
@@ -645,7 +658,7 @@ app.post("/api/discover/import", requireAuth, async (req, res) => {
         continue;
       }
 
-      if (email && (await hasDuplicateEmail(email))) {
+      if (email && (await hasDuplicateEmail(email, userEmail))) {
         skipped++;
         continue;
       }
@@ -665,7 +678,7 @@ app.post("/api/discover/import", requireAuth, async (req, res) => {
         country: buyer.country || "",
         sourcePlatform: buyer.sourcePlatform || "",
         productsInterestedIn: buyer.productsInterestedIn || "",
-      });
+      }, userEmail);
       existingCompanyKeys.add(companyKey);
       added++;
     }
@@ -725,8 +738,10 @@ app.post("/api/send-all", requireAuth, upload.single("file"), async (req, res) =
       });
     }
 
+    const userEmail = (req.session.userEmail || "").trim().toLowerCase();
     const allBuyers = await readBuyers();
-    const buyers = filterBuyersByProduct(allBuyers, product);
+    const userBuyers = allBuyers.filter((b) => b.createdBy && b.createdBy.trim().toLowerCase() === userEmail);
+    const buyers = filterBuyersByProduct(userBuyers, product);
 
     if (buyers.length === 0) {
       if (attachment.cleanup && fs.existsSync(attachment.filePath)) {
@@ -787,8 +802,9 @@ app.post("/api/send/:email", requireAuth, upload.single("file"), async (req, res
       });
     }
 
+    const userEmail = (req.session.userEmail || "").trim().toLowerCase();
     const buyers = await readBuyers();
-    const buyer = buyers.find((b) => b.email.toLowerCase() === targetEmail.toLowerCase());
+    const buyer = buyers.find((b) => b.email.toLowerCase() === targetEmail.toLowerCase() && b.createdBy && b.createdBy.trim().toLowerCase() === userEmail);
 
     if (!buyer) {
       if (attachment.cleanup && fs.existsSync(attachment.filePath)) {
@@ -858,8 +874,9 @@ app.post("/api/send-with-file", requireAuth, upload.single("file"), async (req, 
       return res.status(400).json({ success: false, error: "File required" });
     }
 
+    const userEmail = (req.session.userEmail || "").trim().toLowerCase();
     const buyers = await readBuyers();
-    const buyer = buyers.find((b) => b.email.toLowerCase() === email.toLowerCase());
+    const buyer = buyers.find((b) => b.email.toLowerCase() === email.toLowerCase() && b.createdBy && b.createdBy.trim().toLowerCase() === userEmail);
 
     if (!buyer) {
       fs.unlinkSync(filePath); // Clean up uploaded file
@@ -897,6 +914,94 @@ app.post("/api/send-with-file", requireAuth, upload.single("file"), async (req, 
       });
     }
   } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Route: Combined discover + send email (bypasses CSV entirely)
+app.post("/api/discover/search-and-email", requireAuth, upload.single("file"), async (req, res) => {
+  try {
+    const { product, city, country, subject, body } = req.body;
+
+    if (!product || !product.trim()) {
+      return res.status(400).json({ success: false, error: "Product is required" });
+    }
+
+    if (!city && !country) {
+      return res.status(400).json({ success: false, error: "City or country is required" });
+    }
+
+    const attachment = resolveAttachment(req, false);
+    if (!attachment) {
+      return res.status(400).json({
+        success: false,
+        error: "Please upload a file to attach",
+      });
+    }
+
+    // Step 1: Discover buyers
+    console.log(`[Discover+Email] Searching for "${product}" in ${city || country}...`);
+    const webResults = await discoverBuyers.search({
+      product: product.trim(),
+      country: (country || "").trim(),
+      city: (city || "").trim(),
+      platforms: discoverBuyers.PLATFORMS,
+      existingEmails: new Set(),
+      existingCompanies: new Set(),
+    });
+
+    const withEmail = webResults.filter((r) => r.email && r.hasEmail);
+    console.log(`[Discover+Email] Found ${webResults.length} leads, ${withEmail.length} with email`);
+
+    if (withEmail.length === 0) {
+      if (attachment.cleanup && fs.existsSync(attachment.filePath)) fs.unlinkSync(attachment.filePath);
+      return res.json({
+        success: true,
+        totalDiscovered: webResults.length,
+        totalWithEmail: 0,
+        totalSent: 0,
+        totalFailed: 0,
+        results: webResults,
+        emailResults: [],
+        message: webResults.length > 0
+          ? `Found ${webResults.length} leads but none had discoverable email addresses. Try a different search.`
+          : "No buyers found for this search. Try different terms.",
+      });
+    }
+
+    // Step 2: Send emails to all discovered contacts with email
+    const emailResults = [];
+    for (const buyer of withEmail) {
+      const personalBody = body
+        ? body.replace(/\{name\}/gi, buyer.contactPerson || buyer.companyName).replace(/\{company\}/gi, buyer.companyName || "")
+        : `Dear ${buyer.contactPerson || buyer.companyName},\n\nPlease find attached our presentation for ${product}. We look forward to connecting with you!\n\nBest regards`;
+
+      const result = await sendEmailToRecipient(
+        buyer.email,
+        buyer.contactPerson || buyer.companyName,
+        attachment.filePath,
+        subject || `${product} - Business Inquiry`,
+        personalBody,
+        attachment.filename
+      );
+      emailResults.push({ ...result, companyName: buyer.companyName });
+    }
+
+    if (attachment.cleanup && fs.existsSync(attachment.filePath)) fs.unlinkSync(attachment.filePath);
+
+    const successCount = emailResults.filter((r) => r.success).length;
+    res.json({
+      success: true,
+      totalDiscovered: webResults.length,
+      totalWithEmail: withEmail.length,
+      totalSent: successCount,
+      totalFailed: emailResults.length - successCount,
+      results: webResults,
+      emailResults,
+      message: `Discovered ${webResults.length} leads, sent ${successCount} emails successfully`,
+    });
+  } catch (error) {
+    console.error("[Discover+Email] Error:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
